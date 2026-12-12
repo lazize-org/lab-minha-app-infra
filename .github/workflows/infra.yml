@@ -1,0 +1,66 @@
+# Infrastructure pipeline: pull request = plan in dev; merge = plan and apply in dev, then in prod.
+name: infra
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      task:
+        description: data-dev | data-prod | lab-leak
+        type: choice
+        options: [data-dev, data-prod, lab-leak]
+
+permissions: {}
+
+jobs:
+  dev:
+    if: github.event_name != 'workflow_dispatch'
+    # zizmor unpinned-uses (kept on purpose): the platform workflow is called at main because the trust
+    # policies require job_workflow_ref ...@refs/heads/main; main of the platform repository accepts only
+    # signed, reviewed commits (ruleset). See the report, section on reusable workflow pinning.
+    uses: lazize-org/lab-platform-workflows/.github/workflows/terraform-infra.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: dev
+      action: ${{ github.event_name == 'push' && 'apply' || 'plan' }}
+
+  prod:
+    needs: dev
+    if: github.event_name == 'push'
+    # zizmor unpinned-uses (kept on purpose): the platform workflow is called at main because the trust
+    # policies require job_workflow_ref ...@refs/heads/main; main of the platform repository accepts only
+    # signed, reviewed commits (ruleset). See the report, section on reusable workflow pinning.
+    uses: lazize-org/lab-platform-workflows/.github/workflows/terraform-infra.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: prod
+      action: apply
+
+  data:
+    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.task, 'data-')
+    # zizmor unpinned-uses (kept on purpose): the platform workflow is called at main because the trust
+    # policies require job_workflow_ref ...@refs/heads/main; main of the platform repository accepts only
+    # signed, reviewed commits (ruleset). See the report, section on reusable workflow pinning.
+    uses: lazize-org/lab-platform-workflows/.github/workflows/data-migrate.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: ${{ inputs.task == 'data-prod' && 'prod' || 'dev' }}
+
+  lab-leak:
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'lab-leak'
+    # zizmor unpinned-uses (kept on purpose): the platform workflow is called at main because the trust
+    # policies require job_workflow_ref ...@refs/heads/main; main of the platform repository accepts only
+    # signed, reviewed commits (ruleset). See the report, section on reusable workflow pinning.
+    uses: lazize-org/lab-platform-workflows/.github/workflows/lab-leak.yml@main
+    permissions:
+      contents: read
+      id-token: write
